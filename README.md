@@ -86,6 +86,17 @@ sudo bash scripts/setup-nvidia-toolkit.sh
 
 The helper adds NVIDIA's stable APT repository, installs Container Toolkit, merges the NVIDIA runtime entry into Docker's existing configuration, validates it, and reloads the daemon configuration. It runs a disposable `nvidia-smi` container to verify access. It does not reboot the host, restart Docker, restart the display manager, change the default runtime, or stop existing containers. A pre-existing `daemon.json` is backed up alongside the original before configuration is changed. The host driver must already be loaded successfully; the script does not change Secure Boot or install host GPU drivers.
 
+If an older version of the helper already registered the runtime and then failed with `AMD CDI spec not found`, test the existing installation directly; no toolkit reinstall or daemon reload is needed:
+
+```sh
+sudo docker run --rm --runtime=nvidia \
+  -e NVIDIA_VISIBLE_DEVICES=0 \
+  -e NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+  ubuntu:24.04 nvidia-smi
+```
+
+Pull this fix and rebuild/recreate the API before launching a game, because older API images still send Engine GPU requests. The environment-variable selection is supported by NVIDIA Container Toolkit alongside its GPU CLI integration.
+
 Docker supports reloading `runtimes` using SIGHUP. This is a Docker daemon configuration reload, not `systemctl daemon-reload`. If registration fails, the helper reports an error for investigation and does not fall back to restarting Docker. References: [NVIDIA toolkit installation](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), [NVIDIA graphics capabilities](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html), [Docker configuration reload](https://docs.docker.com/reference/cli/dockerd/#configuration-reload-behavior).
 
 Set these values in `.env`, replacing `NVIDIA_GPU_ID` with one GPU index or full GPU UUID from `nvidia-smi -L`:
@@ -97,13 +108,13 @@ GPU_DEVICE=
 GPU_GID=
 ```
 
-The launcher requests exactly that NVIDIA GPU for each new session and uses the `nvidia` runtime explicitly. DRI settings are ignored in NVIDIA mode, so a hybrid laptop's AMD integrated GPU will not be passed through accidentally. The API checks runtime registration before admitting sessions. Multiple sessions can share the selected GPU; the existing CPU/RAM reservations and maximum-session limit still control admission. VRAM is not reserved or measured.
+The launcher selects exactly that NVIDIA GPU through `NVIDIA_VISIBLE_DEVICES` and uses the `nvidia` runtime explicitly. It omits Docker Engine `DeviceRequests` and CLI `--gpus`, avoiding the GPU/CDI provider selection path that can report `AMD CDI spec not found` on mixed-provider Docker installations. DRI settings are ignored in NVIDIA mode, so a hybrid laptop's AMD integrated GPU will not be passed through accidentally. The API checks runtime registration before admitting sessions. Multiple sessions can share the selected GPU; the existing CPU/RAM reservations and maximum-session limit still control admission. VRAM is not reserved or measured.
 
 Rebuild the worker after pulling these changes, then test Vulkan access as the same unprivileged user used by sessions:
 
 ```sh
 docker build -t wiiuu-cloud-worker:local -f worker/Dockerfile worker
-docker run --rm --runtime=nvidia --gpus device=0 \
+docker run --rm --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=0 \
   --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges:true \
   --read-only --tmpfs /tmp:rw,size=64m,uid=1000,gid=1000,mode=0700 \
   -e XDG_RUNTIME_DIR=/tmp \
@@ -112,7 +123,7 @@ docker run --rm --runtime=nvidia --gpus device=0 \
   --entrypoint vulkaninfo wiiuu-cloud-worker:local --summary
 ```
 
-Replace `device=0` when selecting a different GPU. The Vulkan device list must include your physical NVIDIA GPU; a software `llvmpipe` device alone is not sufficient. Headless `vulkaninfo` may also report that display/surface checks are unavailable. This check enumerates graphics support; it does not prove that a particular game runs correctly.
+Replace `NVIDIA_VISIBLE_DEVICES=0` when selecting a different GPU. The Vulkan device list must include your physical NVIDIA GPU; a software `llvmpipe` device alone is not sufficient. Headless `vulkaninfo` may also report that display/surface checks are unavailable. This check enumerates graphics support; it does not prove that a particular game runs correctly.
 
 Save and exit active WiiUU sessions, then rebuild/recreate the API to load the new code and `.env`:
 

@@ -23,9 +23,8 @@ test("NVIDIA requests exactly the configured GPU and never mounts the hybrid AMD
     GPU_DEVICE: "/dev/dri/renderD128",
     GPU_GID: "107",
   });
-  assert.deepEqual(c.hostConfig.DeviceRequests, [
-    { Driver: "nvidia", DeviceIDs: [device], Capabilities: [["gpu"]] },
-  ]);
+  // Regression: do not invoke Docker's Engine GPU/CDI selection path.
+  assert.equal(c.hostConfig.DeviceRequests, undefined);
   assert.equal(c.hostConfig.Runtime, "nvidia");
   assert.deepEqual(c.hostConfig.Devices, []);
   assert.deepEqual(c.hostConfig.GroupAdd, []);
@@ -38,9 +37,10 @@ test("NVIDIA requests exactly the configured GPU and never mounts the hybrid AMD
   assert.ok(c.env.includes("__VK_LAYER_NV_optimus=NVIDIA_only"));
 });
 test("NVIDIA defaults to one GPU and rejects all-GPU or multiple-GPU requests", () => {
-  assert.deepEqual(
-    gpuConfig({ GPU_BACKEND: "nvidia" }).hostConfig.DeviceRequests[0].DeviceIDs,
-    ["0"],
+  assert.ok(
+    gpuConfig({ GPU_BACKEND: "nvidia" }).env.includes(
+      "NVIDIA_VISIBLE_DEVICES=0",
+    ),
   );
   for (const value of ["all", "0,1", "GPU-invalid", "../0"])
     assert.throws(() =>

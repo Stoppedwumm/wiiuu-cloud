@@ -29,9 +29,9 @@ export function gpuConfig(env = process.env) {
       ],
       hostConfig: {
         Runtime: "nvidia",
-        DeviceRequests: [
-          { Driver: "nvidia", DeviceIDs: [device], Capabilities: [["gpu"]] },
-        ],
+        // Let the explicitly selected NVIDIA runtime inject this GPU via
+        // NVIDIA_VISIBLE_DEVICES. Engine DeviceRequests/--gpus can route to
+        // the wrong CDI provider on hosts with multiple GPU providers.
         Devices: [],
         GroupAdd: [],
       },

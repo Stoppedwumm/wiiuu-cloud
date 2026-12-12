@@ -34,7 +34,7 @@ fi
 for attempt in {1..20}; do
   if [[ "$(docker info --format '{{if index .Runtimes "nvidia"}}ready{{end}}')" == ready ]]; then
     echo 'NVIDIA runtime registered. Existing containers were left running.'
-    docker run --rm --runtime=nvidia --gpus device=0 \
+    docker run --rm --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=0 \
       -e NVIDIA_DRIVER_CAPABILITIES=compute,utility ubuntu:24.04 nvidia-smi
     exit 0
   fi
