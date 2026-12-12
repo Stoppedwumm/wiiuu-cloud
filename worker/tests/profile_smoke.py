@@ -15,7 +15,11 @@ with tempfile.TemporaryDirectory(prefix='profile-smoke-') as temporary:
     root = Path(temporary)
     runtime = root / 'runtime'
     runtime.mkdir(mode=0o700)
-    env = {**os.environ, 'DISPLAY': ':99', 'XDG_RUNTIME_DIR': str(runtime)}
+    home = root / 'home'
+    home.mkdir()
+    config = home / '.config'
+    config.mkdir()
+    env = {**os.environ, 'HOME': str(home), 'XDG_CONFIG_HOME': str(config), 'DISPLAY': ':99', 'XDG_RUNTIME_DIR': str(runtime)}
     display = subprocess.Popen(['Xvfb', ':99', '-screen', '0', '1280x720x24', '-nolisten', 'tcp', '-ac'], env=env)
     try:
         for attempt in range(50):
