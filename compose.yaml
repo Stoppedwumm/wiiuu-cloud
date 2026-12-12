@@ -1,0 +1,73 @@
+name: wiiuu-cloud
+services:
+  api:
+    build: .
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: wiiuu
+      PGUSER: wiiuu
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      STATE_DIR: ${STATE_DIR:-/var/lib/wiiuu-cloud}
+      WORKER_NETWORK: wiiuu-cloud
+      PORT: 8080
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase.json
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${STATE_DIR:-/var/lib/wiiuu-cloud}:${STATE_DIR:-/var/lib/wiiuu-cloud}
+      - ${GAMES_DIR:-/srv/wiiuu/games}:${GAMES_DIR:-/srv/wiiuu/games}:ro
+      - ${KEYS_DIR:-/srv/wiiuu/keys}:${KEYS_DIR:-/srv/wiiuu/keys}:ro
+      - ./secrets/firebase.json:/run/secrets/firebase.json:ro
+      - /proc:/host/proc:ro
+    ports:
+      - 127.0.0.1:8080:8080
+    networks: [cloud]
+    restart: unless-stopped
+    stop_grace_period: 5m
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 2m
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: wiiuu
+      POSTGRES_USER: wiiuu
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks: [cloud]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U wiiuu -d wiiuu"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [cloud]
+    restart: unless-stopped
+networks:
+  cloud:
+    name: wiiuu-cloud
+
+volumes:
+  database:
