@@ -30,6 +30,20 @@ jobs:
           docker compose --env-file .env.example config --quiet
       - name: Build API image
         run: docker build -t wiiuu-cloud-api:test .
+      - name: Verify extracted firmware cache is readable by worker UID
+        run: |
+          provision=$(mktemp -d)
+          trap 'sudo rm -rf "$provision"' EXIT
+          mkdir -p "$provision/input/Firmware 23.0.1" "$provision/state"
+          printf 'NCA fixture' > "$provision/input/Firmware 23.0.1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.nca"
+          contents=$(docker run --rm -e STATE_DIR="$provision/state" \
+            -e FIRMWARE_DIR="$provision/input" \
+            -v "$provision/state:$provision/state" \
+            -v "$provision/input:$provision/input:ro" \
+            wiiuu-cloud-api:test node --input-type=module -e 'import {firmwareContents} from "./server/firmware.js"; console.log(await firmwareContents(process.env.FIRMWARE_DIR,process.env.STATE_DIR));')
+          sudo test -f "$contents/registered/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.nca/00"
+          docker run --rm --user 1000:1000 -e STATE_DIR=/tmp/state \
+            -v "$contents:/firmware:ro" wiiuu-cloud-api:test node -e 'const fs=require("node:fs"); if(fs.readFileSync("/firmware/registered/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.nca/00","utf8")!=="NCA fixture") process.exit(1);'
       - name: Verify API container receives stop signals
         run: |
           trap 'docker rm -f api-signal-test >/dev/null 2>&1 || true' EXIT

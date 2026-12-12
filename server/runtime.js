@@ -1,6 +1,7 @@
 import Docker from "dockerode";
 import { gpuConfig, validateGpuRuntime } from "./gpu.js";
 import path from "node:path";
+import { firmwareContents } from "./firmware.js";
 import { mkdir, writeFile, access } from "node:fs/promises";
 export const docker = new Docker({
   socketPath: process.env.DOCKER_SOCKET || "/var/run/docker.sock",
@@ -65,6 +66,10 @@ export async function create(s, rom) {
   await new Promise((ok, no) =>
     execFile("chown", ["-R", "1000:1000", dir], (e) => (e ? no(e) : ok())),
   );
+  const firmware = await firmwareContents(
+    process.env.FIRMWARE_DIR || "/srv/wiiuu/firmware",
+    stateDir,
+  );
   const gpu = gpuConfig();
   const c = await docker.createContainer({
     Image: process.env.WORKER_IMAGE || "wiiuu-cloud-worker:local",
@@ -104,10 +109,7 @@ export async function create(s, rom) {
         ...keyMounts,
         {
           Type: "bind",
-          Source: path.join(
-            process.env.FIRMWARE_DIR || "/srv/wiiuu/firmware",
-            "Contents",
-          ),
+          Source: firmware,
           Target: "/data/bis/system/Contents",
           ReadOnly: true,
         },

@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import helmet from "helmet";
 import { securityOptions } from "./security.js";
+import { trustProxy } from "./proxy.js";
 import { rateLimit } from "express-rate-limit";
 import { WebSocketServer, WebSocket } from "ws";
 import { createServer } from "node:http";
@@ -33,6 +34,7 @@ app.use((_req, res, next) => {
   }
   next();
 });
+app.set("trust proxy", trustProxy());
 app.disable("x-powered-by");
 app.use(helmet(securityOptions));
 app.use(express.json({ limit: "64kb" }));

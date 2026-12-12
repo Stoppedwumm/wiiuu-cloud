@@ -50,7 +50,7 @@ Games, firmware and console keys are supplied by the operator. They are never do
    sudo mkdir -p /var/lib/wiiuu-cloud /srv/wiiuu/games /srv/wiiuu/keys /srv/wiiuu/firmware
    ```
 
-2. Place game files directly inside `GAMES_DIR`. Put your `prod.keys` (and optional `title.keys`) directly inside `KEYS_DIR`. `FIRMWARE_DIR` must contain the **already installed Ryujinx `bis/system` directory**, including its firmware content layout. Install/import firmware using a trusted local Ryujinx build, then copy that directory. Only its `Contents` subdirectory is mounted read-only, so session-specific system saves remain writable. Key files are mounted individually, leaving emulator profile storage writable. A firmware ZIP is not sufficient. Make these read-only content directories readable by UID 1000 inside the session container.
+2. Place game files directly inside `GAMES_DIR`. Put your `prod.keys` (and optional `title.keys`) directly inside `KEYS_DIR`. `FIRMWARE_DIR` accepts installed Ryujinx firmware (`bis/system`, a full data root, or `Contents`), or an extracted directory of firmware `.nca` files. One version subfolder, such as `/srv/wiiuu/firmware/Firmware 23.0.1`, is detected automatically. If multiple versions exist, set `FIRMWARE_DIR` to the specific version directory. ZIP files must be extracted first. Raw NCAs are arranged into Ryujinx's `Contents/registered/<NCA-ID>.nca/00` layout in a shared cache under `STATE_DIR/firmware`; originals are unchanged. Cache versions are immutable so running sessions retain their firmware when new files are supplied. This prepares the filesystem layout; firmware/key validity and version compatibility are still checked by the emulator. Only the resulting `Contents` directory is mounted read-only in each worker, leaving session system saves writable. Compose also mounts the source firmware directory read-only into the API for discovery/preparation. Key files are mounted individually, leaving emulator profile storage writable. Make these content directories readable by UID 1000 inside the session container.
 
 3. Configure the GPU backend. For AMD/Intel, use `GPU_BACKEND=dri`, set `GPU_DEVICE` to your render node and `GPU_GID` to its numeric host group (`stat -c %g /dev/dri/renderD128`). For NVIDIA, use `GPU_BACKEND=nvidia` and follow the NVIDIA setup below. `GPU_BACKEND=none` explicitly disables GPU passthrough for a software-rendering smoke check.
 
@@ -143,6 +143,8 @@ Create a remotely managed Cloudflare Tunnel and put its connector token in `CLOU
 | Service type    | HTTP                                                   |
 | Service URL     | `api:8080`                                             |
 | Path            | Leave empty; route the whole hostname                  |
+
+Compose sets `TRUST_PROXY=1` for the one origin-facing tunnel connector, so Express rate limits use the rightmost forwarded client address instead of grouping everyone under the connector IP. The API port remains bound to host loopback. Keep the origin private; direct public deployments must use `TRUST_PROXY=0`. Standalone `npm start` defaults to `0` unless configured. Other proxy chains can specify a hop count (0–10) or comma-separated trusted proxy IPs/subnets. Unconditional `true` is rejected. Recreate the API after changing `.env` proxy or firmware paths.
 
 Then start the included connector:
 
