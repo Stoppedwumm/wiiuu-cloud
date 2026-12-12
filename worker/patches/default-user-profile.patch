@@ -1,0 +1,15 @@
+diff --git a/src/Ryujinx.HLE/HOS/Services/Account/Acc/AccountManager.cs b/src/Ryujinx.HLE/HOS/Services/Account/Acc/AccountManager.cs
+--- a/src/Ryujinx.HLE/HOS/Services/Account/Acc/AccountManager.cs
++++ b/src/Ryujinx.HLE/HOS/Services/Account/Acc/AccountManager.cs
+@@ -43,9 +43,9 @@
+             {
+                 byte[] defaultUserImage = EmbeddedResources.Read("Ryujinx.HLE/HOS/Services/Account/Acc/DefaultUserImage.jpg");
+ 
+-                // AddUser("RyuPlayer", defaultUserImage, DefaultUserId);
++                AddUser("RyuPlayer", defaultUserImage, DefaultUserId);
+ 
+-                // OpenUser(DefaultUserId);
++                OpenUser(DefaultUserId);
+             }
+             else
+             {

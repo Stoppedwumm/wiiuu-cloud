@@ -4,6 +4,9 @@ ARG EMULATOR_REF=4930dced25c0d9ec33096b0f2601d262daa477bf
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 RUN git init && git remote add origin "$EMULATOR_SOURCE" && git fetch --depth 1 origin "$EMULATOR_REF" && git checkout FETCH_HEAD
+# The pinned fork disables creation of the default account, crashing fresh saves.
+COPY patches/default-user-profile.patch /tmp/default-user-profile.patch
+RUN git apply --check /tmp/default-user-profile.patch && git apply /tmp/default-user-profile.patch
 RUN dotnet publish src/Ryujinx.Headless.SDL2/Ryujinx.Headless.SDL2.csproj -c Release -r linux-x64 --self-contained true -o /emulator -p:DebugType=None
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 HOME=/tmp/home DISPLAY=:99

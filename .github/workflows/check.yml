@@ -63,3 +63,5 @@ jobs:
         run: docker build -t wiiuu-cloud-worker:test -f worker/Dockerfile worker
       - name: Verify headless executable and runtime dependencies
         run: docker run --rm --entrypoint /opt/emulator/Ryujinx.Headless.SDL2 wiiuu-cloud-worker:test --help
+      - name: Verify fresh and restored emulator accounts without game content
+        run: docker run --rm --entrypoint python3 -v "$PWD/worker/tests:/tests:ro" wiiuu-cloud-worker:test /tests/profile_smoke.py

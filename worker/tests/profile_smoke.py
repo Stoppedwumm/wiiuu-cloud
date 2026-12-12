@@ -1,0 +1,67 @@
+"""Exercise the compiled emulator's account initialization without games or keys."""
+import copy
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+EMULATOR = '/opt/emulator/Ryujinx.Headless.SDL2'
+DEFAULT_ID = '00000000000000010000000000000000'
+RESTORED_ID = '00000000000000020000000000000000'
+
+with tempfile.TemporaryDirectory(prefix='profile-smoke-') as temporary:
+    root = Path(temporary)
+    runtime = root / 'runtime'
+    runtime.mkdir(mode=0o700)
+    env = {**os.environ, 'DISPLAY': ':99', 'XDG_RUNTIME_DIR': str(runtime)}
+    display = subprocess.Popen(['Xvfb', ':99', '-screen', '0', '1280x720x24', '-nolisten', 'tcp', '-ac'], env=env)
+    try:
+        for attempt in range(50):
+            check = subprocess.run(['xdotool', 'getdisplaygeometry'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if check.returncode == 0:
+                break
+            if display.poll() is not None:
+                raise RuntimeError('Test X server exited')
+            time.sleep(0.1)
+        else:
+            raise RuntimeError('Test X server did not become ready')
+
+        data = root / 'data'
+        data.mkdir()
+        profiles_path = data / 'system' / 'Profiles.json'
+
+        def initialize_accounts():
+            subprocess.run([EMULATOR, '--root-data-dir', str(data), '--list-inputs-ids', '--disable-file-logging'], env=env, check=True, timeout=30)
+            return json.loads(profiles_path.read_text())
+
+        fresh = initialize_accounts()
+        assert len(fresh['profiles']) == 1, fresh
+        assert fresh['profiles'][0]['user_id'] == DEFAULT_ID, fresh
+        assert fresh['last_opened'] == DEFAULT_ID, fresh
+
+        # A synchronized profile must retain its identity and active selection.
+        restored = copy.deepcopy(fresh)
+        existing = copy.deepcopy(restored['profiles'][0])
+        existing['user_id'] = RESTORED_ID
+        existing['name'] = 'Existing player'
+        restored['profiles'].append(existing)
+        restored['last_opened'] = RESTORED_ID
+        profiles_path.write_text(json.dumps(restored))
+        reopened = initialize_accounts()
+        assert len(reopened['profiles']) == 2, reopened
+        assert reopened['last_opened'] == RESTORED_ID, reopened
+        selected = next(p for p in reopened['profiles'] if p['user_id'] == RESTORED_ID)
+        default = next(p for p in reopened['profiles'] if p['user_id'] == DEFAULT_ID)
+        assert selected['name'] == 'Existing player', reopened
+        assert selected['account_state'] == fresh['profiles'][0]['account_state'], reopened
+        assert default['account_state'] != selected['account_state'], reopened
+        print('Fresh and restored emulator user profiles initialized successfully')
+    finally:
+        display.terminate()
+        try:
+            display.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            display.kill()
+            display.wait()
