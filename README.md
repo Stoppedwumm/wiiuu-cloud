@@ -176,7 +176,7 @@ export GOOGLE_APPLICATION_CREDENTIALS="$PWD/secrets/firebase.json"
 node scripts/admin.mjs FIREBASE_UID
 ```
 
-Sign out and back in to refresh the administrator claim. Open **Admin**, check host/default budgets, and add a game with a stable game ID and a ROM filename already present in `GAMES_DIR`, such as `Example.nsp`. Game IDs also key saves, so keep them stable when renaming titles. Enable only the overrides needed for that game. The UI shows new-session capacity per game.
+Sign out and back in to refresh the administrator claim. Open **Admin**, check host/default budgets, and add a game with a stable game ID and a ROM filename already present in `GAMES_DIR`, such as `Example.nsp`. Game IDs also key saves, so keep them stable when renaming titles. Enable only the overrides needed for that game. The UI shows new-session capacity per game. Files placed in `GAMES_DIR` are not automatically registered in the catalog: add each one under Admin → Add game and enable **Available to users**. Enter the exact basename, without shell quotes or directory paths. Filenames may contain spaces, brackets, parentheses, apostrophes and Unicode title characters, such as `Mario Kart 8 Deluxe [0100152000022000][v0].nsp`.
 
 The single-controller deployment is intentional: run **one API replica per host**, sharing a persistent state directory and stable `HOST_ID`. A filesystem lock prevents two controllers using that same directory. Firebase account locks work across hosts, but this release has no multi-host routing, host migration, or load balancer. Do not change host IDs or delete account locks to recover sessions; stop the old containers and complete save recovery first.
 

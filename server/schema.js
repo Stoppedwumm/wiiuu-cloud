@@ -55,11 +55,29 @@ export const profile = z
     expandRam: z.boolean().default(false),
   })
   .strict();
+// ROMs are passed as Docker bind sources and subprocess arguments, not shell
+// commands. Keep common title punctuation while requiring one safe basename.
+export const romFilename = z
+  .string()
+  .min(5)
+  .max(255)
+  .refine(
+    (name) =>
+      !name.startsWith(".") &&
+      !/[\\/\x00-\x1f\x7f]/.test(name) &&
+      [".nsp", ".xci", ".nro"].some((extension) =>
+        name.toLowerCase().endsWith(extension),
+      ),
+    {
+      message:
+        "Use a single .nsp, .xci, or .nro filename without directory separators or control characters.",
+    },
+  );
 export const game = z
   .object({
     title: z.string().min(1).max(120),
     description: z.string().max(800).default(""),
-    rom: z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_. -]*\.(nsp|xci|nro)$/i),
+    rom: romFilename,
     enabled: z.boolean().default(true),
     accent: z
       .string()

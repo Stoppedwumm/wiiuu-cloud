@@ -13,6 +13,14 @@ test("ROM paths and IDs cannot escape approved roots", () => {
     "sub/game.nsp",
     "game.nsp;touch x",
     "game.nsp\n",
+    "sub\\game.nsp",
+    "..\\game.nsp",
+    "game\0.nsp",
+    "game\r.nsp",
+    "game\t.nsp",
+    ".hidden.nsp",
+    "game.nsz",
+    "game.nsp\u2028",
   ])
     assert.throws(() => game.parse({ title: "x", rom }));
   for (const key of ["../users", "a/b", "a.b", ""])
@@ -39,3 +47,17 @@ test("performance overrides are bounded and controllers cannot carry raw keys", 
 
 test("default profiles remain valid when stored and parsed again", () =>
   assert.deepEqual(profile.parse(profile.parse({})), profile.parse({})));
+
+test("catalog accepts common title filenames and preserves them exactly", () => {
+  for (const rom of [
+    "Mario Kart 8 Deluxe [0100152000022000][v0].nsp",
+    "[EU] Game (Update v1.2).NSP",
+    "Pokémon™ - Let's Go, Pikachu! [v0].xci",
+    "Homebrew & Tools (v2).nro",
+  ]) {
+    assert.equal(game.parse({ title: "Example", rom }).rom, rom);
+  }
+  assert.throws(() =>
+    game.parse({ title: "Example", rom: "a".repeat(252) + ".nsp" }),
+  );
+});
