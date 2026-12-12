@@ -24,7 +24,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - run: docker compose --env-file .env.example config --quiet
+      - name: Validate Compose with example configuration
+        run: |
+          cp .env.example .env
+          docker compose --env-file .env.example config --quiet
       - name: Build API image
         run: docker build -t wiiuu-cloud-api:test .
   worker:
