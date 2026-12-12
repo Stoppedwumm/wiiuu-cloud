@@ -63,3 +63,22 @@ test(
     }
   },
 );
+
+test(
+  "transactional catalog lists see writes before commit and roll back together",
+  { skip: !enabled },
+  async () => {
+    const prefix = `tests/${randomUUID()}`;
+    await assert.rejects(
+      db.transaction(async (tx) => {
+        await tx.create(`${prefix}/game`, { rom: "Game.nsp" });
+        assert.deepEqual(await tx.list(prefix), [
+          { id: "game", data: { rom: "Game.nsp" } },
+        ]);
+        throw new Error("rollback import");
+      }),
+      /rollback import/,
+    );
+    assert.deepEqual(await db.list(prefix), []);
+  },
+);

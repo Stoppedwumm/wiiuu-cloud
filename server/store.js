@@ -44,10 +44,10 @@ export class Store {
         .rows[0]?.value ?? null
     );
   }
-  async list(prefix) {
+  async list(prefix, client = this.pool) {
     const base = prefix.endsWith("/") ? prefix : prefix + "/";
     const rows = (
-      await this.pool.query(
+      await client.query(
         `SELECT key,value FROM app_records WHERE starts_with(key,$1) AND strpos(substr(key,length($1)+1),'/')=0 ORDER BY key`,
         [base],
       )
@@ -63,6 +63,7 @@ export class Store {
       await client.query("SELECT pg_advisory_xact_lock(82549862)");
       const tx = {
         read: (key) => this.read(key, client),
+        list: (prefix) => this.list(prefix, client),
         write: async (key, value) => {
           await client.query(
             "INSERT INTO app_records(key,value) VALUES($1,$2::jsonb) ON CONFLICT(key) DO UPDATE SET value=excluded.value",

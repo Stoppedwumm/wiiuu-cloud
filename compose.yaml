@@ -27,7 +27,7 @@ services:
       - 127.0.0.1:8080:8080
     networks: [cloud]
     restart: unless-stopped
-    stop_grace_period: 5m
+    stop_grace_period: 75s
     healthcheck:
       test:
         [

@@ -13,4 +13,6 @@ COPY server ./server
 COPY package.json ./
 ENV STATE_DIR=/var/lib/wiiuu-cloud
 EXPOSE 8080
-CMD ["sh", "-c", "mkdir -p \"$STATE_DIR\" && exec flock -n \"$STATE_DIR/controller.lock\" node server/index.js"]
+COPY --chmod=755 scripts/api-entrypoint.sh /usr/local/bin/wiiuu-entrypoint
+ENTRYPOINT ["/usr/local/bin/wiiuu-entrypoint"]
+CMD ["node", "server/index.js"]

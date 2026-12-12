@@ -30,6 +30,17 @@ jobs:
           docker compose --env-file .env.example config --quiet
       - name: Build API image
         run: docker build -t wiiuu-cloud-api:test .
+      - name: Verify API container receives stop signals
+        run: |
+          trap 'docker rm -f api-signal-test >/dev/null 2>&1 || true' EXIT
+          docker run -d --name api-signal-test -e STATE_DIR=/tmp/state wiiuu-cloud-api:test node -e 'process.on("SIGTERM",()=>process.exit(0)); console.log("READY"); setInterval(()=>{},1000);'
+          for attempt in $(seq 1 20); do
+            if docker logs api-signal-test | grep -q READY; then break; fi
+            sleep 0.25
+          done
+          docker logs api-signal-test | grep -q READY
+          docker stop --time 5 api-signal-test
+          test "$(docker inspect --format '{{.State.ExitCode}}' api-signal-test)" = 0
   worker:
     runs-on: ubuntu-latest
     steps:

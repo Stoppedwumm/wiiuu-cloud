@@ -9,8 +9,8 @@ import path from "node:path";
 import { authenticate, admin, identity } from "./firebase.js";
 import { Sessions } from "./sessions.js";
 import { Store } from "./store.js";
-const db = new Store();
-await db.init();
+import { Catalog } from "./catalog.js";
+import { createShutdown } from "./lifecycle.js";
 import {
   game,
   hostPolicy,
@@ -21,9 +21,18 @@ import {
 } from "./schema.js";
 import { capacity } from "./capacity.js";
 import { workerURL } from "./runtime.js";
+const db = new Store();
 const app = express(),
   server = createServer(app),
-  sessions = new Sessions(db);
+  sessions = new Sessions(db),
+  catalog = new Catalog(db);
+app.use((_req, res, next) => {
+  if (sessions.closing) {
+    res.set("Connection", "close");
+    return res.status(503).json({ error: "Host is shutting down" });
+  }
+  next();
+});
 app.disable("x-powered-by");
 app.use(helmet(securityOptions));
 app.use(express.json({ limit: "64kb" }));
@@ -68,32 +77,35 @@ app.put("/api/settings", async (req, res) => {
   res.json(settings);
 });
 app.get("/api/games", async (_req, res) => {
-  const [snapshot, h] = await Promise.all([db.list("games"), sessions.state()]);
+  const [snapshot, h] = await Promise.all([
+    catalog.available(),
+    sessions.state(),
+  ]);
   res.json(
-    snapshot
-      .filter((d) => d.data.enabled)
-      .map((d) => {
-        const g = d.data;
-        return {
-          id: d.id,
-          title: g.title,
-          description: g.description,
-          accent: g.accent,
-          capacity: capacity(h.policy, h.sample, Object.values(h.sessions), {
-            ...h.policy.defaults,
-            ...g.overrides,
-          }).available,
-        };
-      }),
+    snapshot.map((d) => {
+      const g = d.data;
+      return {
+        id: d.id,
+        title: g.title,
+        description: g.description,
+        accent: g.accent,
+        capacity: capacity(h.policy, h.sample, Object.values(h.sessions), {
+          ...h.policy.defaults,
+          ...g.overrides,
+        }).available,
+      };
+    }),
   );
 });
 app.post(
   "/api/sessions",
   rateLimit({ windowMs: 60000, limit: 10 }),
-  async (req, res) =>
-    res
-      .status(201)
-      .json(await sessions.start(req.user.uid, id.parse(req.body.gameId))),
+  async (req, res) => {
+    const gameId = id.parse(req.body.gameId);
+    if (!(await catalog.available()).some((g) => g.id === gameId))
+      throw new HttpError(404, "Game unavailable");
+    res.status(201).json(await sessions.start(req.user.uid, gameId));
+  },
 );
 app.delete("/api/sessions/current", async (req, res) => {
   const s = await sessions.own(req.user.uid);
@@ -128,6 +140,7 @@ app.put("/api/admin/policy", async (req, res) => {
   res.json(policy);
 });
 app.get("/api/admin/games", async (_req, res) => {
+  await catalog.sync();
   const docs = await db.list("games");
   res.json(docs.map((d) => ({ id: d.id, ...d.data })));
 });
@@ -286,41 +299,52 @@ if (
   throw new Error(
     "PUBLIC_ORIGIN, GOOGLE_CLOUD_PROJECT, FIREBASE_API_KEY and FIREBASE_AUTH_DOMAIN must be configured",
   );
-await sessions.init();
-let sampling = false;
-const interval = setInterval(async () => {
-  if (sampling) return;
-  sampling = true;
-  try {
-    await sessions.sample();
-  } catch (e) {
-    console.error("Telemetry failed; stale samples block admission", e.message);
-  } finally {
-    sampling = false;
-  }
-}, 5000);
-server.listen(Number(process.env.PORT || 8080), "0.0.0.0", () =>
-  console.log("WiiUU Cloud listening"),
-);
-let quitting = false;
-async function shutdown() {
-  if (quitting) return;
-  quitting = true;
-  sessions.ready = false;
-  clearInterval(interval);
-  server.close();
-  for (const ws of wss.clients) ws.close(1001, "Host shutting down");
-  const deadline = Date.now() + 120000;
-  while (sessions.busy.size && Date.now() < deadline)
-    await new Promise((r) => setTimeout(r, 250));
-  for (const s of await sessions.list())
-    await sessions
-      .stop(s.id)
-      .catch((e) =>
-        console.error("Shutdown retained session", s.id, e.message),
-      );
-  await db.close();
-  process.exit(0);
-}
+let interval;
+let sampling;
+let boot;
+const shutdown = createShutdown({
+  server,
+  wss,
+  sessions,
+  db,
+  exit: (code) => process.exit(process.exitCode || code),
+  stopBackground: () => clearInterval(interval),
+  drain: async () => {
+    await boot?.catch(() => {});
+    await sampling;
+    await catalog.pending;
+  },
+});
+// Register before database initialization and worker recovery, too.
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
+boot = (async () => {
+  await db.init();
+  if (sessions.closing) return;
+  await catalog.sync();
+  if (sessions.closing) return;
+  await sessions.init();
+  if (sessions.closing) return;
+  interval = setInterval(() => {
+    if (sampling) return;
+    sampling = sessions
+      .sample()
+      .catch((e) => {
+        console.error(
+          "Telemetry failed; stale samples block admission",
+          e.message,
+        );
+      })
+      .finally(() => {
+        sampling = null;
+      });
+  }, 5000);
+  server.listen(Number(process.env.PORT || 8080), "0.0.0.0", () =>
+    console.log("WiiUU Cloud listening"),
+  );
+})();
+boot.catch((error) => {
+  process.exitCode = 1;
+  console.error("API startup failed", error.message);
+  shutdown();
+});

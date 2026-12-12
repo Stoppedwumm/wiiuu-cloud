@@ -170,3 +170,40 @@ test(
     }
   },
 );
+
+test(
+  "shutdown blocks an admission that was already waiting for database reads",
+  { skip: !enabled },
+  async () => {
+    const f = await fixture();
+    const read = db.read.bind(db);
+    let signalRead, resumeRead;
+    const reading = new Promise((resolve) => {
+      signalRead = resolve;
+    });
+    const resume = new Promise((resolve) => {
+      resumeRead = resolve;
+    });
+    db.read = async (key, client) => {
+      if (key === `games/${f.key}`) {
+        signalRead();
+        await resume;
+      }
+      return read(key, client);
+    };
+    try {
+      const starting = f.manager.start(randomUUID(), f.key);
+      await reading;
+      f.manager.closing = true;
+      f.manager.ready = false;
+      resumeRead();
+      await assert.rejects(starting, (error) => error.status === 503);
+      assert.equal(f.live.size, 0);
+      assert.equal((await f.manager.list()).length, 0);
+    } finally {
+      resumeRead();
+      db.read = read;
+      await f.close();
+    }
+  },
+);

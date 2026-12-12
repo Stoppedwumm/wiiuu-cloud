@@ -17,6 +17,7 @@ export class Sessions {
     this.lastCpu = null;
     this.lastSync = new Map();
     this.ready = false;
+    this.closing = false;
   }
   async init() {
     const stateRecord = await this.db.read(this.key);
@@ -52,13 +53,13 @@ export class Sessions {
     await this.sample();
     await new Promise((r) => setTimeout(r, 1000));
     await this.sample();
-    this.ready = true;
+    this.ready = !this.closing;
   }
   async state() {
     return this.db.read(this.key);
   }
   async list() {
-    return Object.values((await this.state()).sessions);
+    return Object.values((await this.state())?.sessions || {});
   }
   public(s) {
     if (!s) return null;
@@ -90,7 +91,7 @@ export class Sessions {
     });
   }
   async start(uid, gameId) {
-    if (!this.ready) throw new HttpError(503, "Host is recovering");
+    if (!this.ready || this.closing) throw new HttpError(503, "Host is recovering");
     const game = await this.db.read(`games/${gameId}`);
     if (!game?.enabled) throw new HttpError(404, "Game unavailable");
     const settings = userSettings.parse(
@@ -101,6 +102,7 @@ export class Sessions {
       lock = `activeUsers/${uid}`;
     let s;
     await this.db.transaction(async (tx) => {
+      if (this.closing) throw new HttpError(503, "Host is shutting down");
       const [h, us] = await Promise.all([tx.read(this.key), tx.read(lock)]);
       if (us)
         throw new HttpError(
@@ -132,6 +134,7 @@ export class Sessions {
     this.busy.add(s.id);
     let restored = false;
     try {
+      if (this.closing) throw new HttpError(503, "Host is shutting down");
       await this.saves.restore(uid, gameId, this.runtime.dataDir(s));
       restored = true;
       await this.runtime.create(s, game.rom);

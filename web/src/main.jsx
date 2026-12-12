@@ -241,8 +241,7 @@ function App() {
               <div className="empty">
                 <h3>Your library is waiting.</h3>
                 <p>
-                  An administrator can add installed games from the Admin
-                  dashboard.
+                  Installed .nsp, .xci and .nro games appear here automatically.
                 </p>
               </div>
             )}
