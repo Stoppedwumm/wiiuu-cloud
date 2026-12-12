@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='profile-smoke-') as temporary:
         profiles_path = data / 'system' / 'Profiles.json'
 
         def initialize_accounts():
-            subprocess.run([EMULATOR, '--root-data-dir', str(data), '--list-inputs-ids', '--disable-file-logging'], env=env, check=True, timeout=30)
+            subprocess.run([EMULATOR, '--root-data-dir', str(data), '--list-inputs-ids', '--disable-file-logging', str(root / 'unused.nsp')], env=env, check=True, timeout=30)
             return json.loads(profiles_path.read_text())
 
         fresh = initialize_accounts()
