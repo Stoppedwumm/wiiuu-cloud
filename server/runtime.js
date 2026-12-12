@@ -1,4 +1,5 @@
 import Docker from "dockerode";
+import { gpuConfig, validateGpuRuntime } from "./gpu.js";
 import path from "node:path";
 import { mkdir, writeFile, access } from "node:fs/promises";
 export const docker = new Docker({
@@ -21,6 +22,9 @@ export async function worker(s, route, body) {
   });
   if (!r.ok) throw new Error(`Worker ${route} failed: ${r.status}`);
   return r.json();
+}
+export async function validate() {
+  await validateGpuRuntime(docker);
 }
 export function dataDir(s) {
   return path.join(stateDir, "sessions", s.id);
@@ -61,20 +65,17 @@ export async function create(s, rom) {
   await new Promise((ok, no) =>
     execFile("chown", ["-R", "1000:1000", dir], (e) => (e ? no(e) : ok())),
   );
-  const devices = process.env.GPU_DEVICE
-    ? [
-        {
-          PathOnHost: process.env.GPU_DEVICE,
-          PathInContainer: "/dev/dri/renderD128",
-          CgroupPermissions: "rwm",
-        },
-      ]
-    : [];
+  const gpu = gpuConfig();
   const c = await docker.createContainer({
     Image: process.env.WORKER_IMAGE || "wiiuu-cloud-worker:local",
     name: containerName(s.id),
     User: "1000:1000",
-    Env: [`SESSION_SECRET=${s.secret}`, "DISPLAY=:99", "HOME=/tmp/home"],
+    Env: [
+      `SESSION_SECRET=${s.secret}`,
+      "DISPLAY=:99",
+      "HOME=/tmp/home",
+      ...gpu.env,
+    ],
     Labels: {
       "wiiuu.managed": "true",
       "wiiuu.host": process.env.HOST_ID || "primary",
@@ -90,8 +91,7 @@ export async function create(s, rom) {
       ReadonlyRootfs: true,
       CapDrop: ["ALL"],
       SecurityOpt: ["no-new-privileges:true"],
-      Devices: devices,
-      GroupAdd: process.env.GPU_GID ? [process.env.GPU_GID] : [],
+      ...gpu.hostConfig,
       Tmpfs: { "/tmp": "rw,nosuid,size=1g,uid=1000,gid=1000" },
       Mounts: [
         { Type: "bind", Source: dir, Target: "/data" },

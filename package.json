@@ -8,7 +8,7 @@
     "build": "vite build",
     "start": "node server/index.js",
     "test": "node --test tests/*.test.js",
-    "check": "node --check server/index.js && node --check server/sessions.js && python3 -m py_compile worker/agent.py && npm test && npm run build"
+    "check": "node --check server/index.js && node --check server/sessions.js && bash -n scripts/setup-nvidia-toolkit.sh && python3 -m py_compile worker/agent.py && npm test && npm run build"
   },
   "dependencies": {
     "dockerode": "^5.0.1",

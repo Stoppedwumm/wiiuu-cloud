@@ -52,7 +52,7 @@ Games, firmware and console keys are supplied by the operator. They are never do
 
 2. Place game files directly inside `GAMES_DIR`. Put your `prod.keys` (and optional `title.keys`) directly inside `KEYS_DIR`. `FIRMWARE_DIR` must contain the **already installed Ryujinx `bis/system` directory**, including its firmware content layout. Install/import firmware using a trusted local Ryujinx build, then copy that directory. Only its `Contents` subdirectory is mounted read-only, so session-specific system saves remain writable. Key files are mounted individually, leaving emulator profile storage writable. A firmware ZIP is not sufficient. Make these read-only content directories readable by UID 1000 inside the session container.
 
-3. Set `GPU_DEVICE` to your render node and `GPU_GID` to its numeric host group (`stat -c %g /dev/dri/renderD128`). Leave both empty only for software rendering or a hardware-free smoke check. For NVIDIA, this initial deployment template does not configure NVIDIA Container Toolkit or GPU driver injection; add the appropriate runtime configuration before deployment.
+3. Configure the GPU backend. For AMD/Intel, use `GPU_BACKEND=dri`, set `GPU_DEVICE` to your render node and `GPU_GID` to its numeric host group (`stat -c %g /dev/dri/renderD128`). For NVIDIA, use `GPU_BACKEND=nvidia` and follow the NVIDIA setup below. `GPU_BACKEND=none` explicitly disables GPU passthrough for a software-rendering smoke check.
 
 4. Build the worker. Its Dockerfile builds a pinned source revision of Ryujinx's headless frontend using .NET 8, including its runtime. It does not depend on a discontinued binary download endpoint.
 
@@ -72,6 +72,55 @@ Games, firmware and console keys are supplied by the operator. They are never do
    ```
 
    `http://127.0.0.1:8080/api/health` reports readiness. The host's `/proc` is mounted read-only for memory availability; the API uses Docker stats for individual instances. The state directory must have the same absolute path on the host and in the API container because the controller creates bind mounts through the host's Docker socket.
+
+## NVIDIA GPU setup on Ubuntu
+
+First confirm that `nvidia-smi` works on the host. The platform uses the host driver through NVIDIA Container Toolkit; installing an NVIDIA kernel driver inside the worker image is not necessary. The driver libraries and device nodes are injected into new session containers, with `compute,utility,graphics,display` capabilities for Vulkan/OpenGL, X11 output and diagnostics.
+
+For rootful Docker Engine managed by systemd on Ubuntu/Debian, run this reviewed helper from the repository root:
+
+```sh
+sudo apt install ca-certificates curl gnupg
+sudo bash scripts/setup-nvidia-toolkit.sh
+```
+
+The helper adds NVIDIA's stable APT repository, installs Container Toolkit, merges the NVIDIA runtime entry into Docker's existing configuration, validates it, and reloads the daemon configuration. It runs a disposable `nvidia-smi` container to verify access. It does not reboot the host, restart Docker, restart the display manager, change the default runtime, or stop existing containers. A pre-existing `daemon.json` is backed up alongside the original before configuration is changed. The host driver must already be loaded successfully; the script does not change Secure Boot or install host GPU drivers.
+
+Docker supports reloading `runtimes` using SIGHUP. This is a Docker daemon configuration reload, not `systemctl daemon-reload`. If registration fails, the helper reports an error for investigation and does not fall back to restarting Docker. References: [NVIDIA toolkit installation](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), [NVIDIA graphics capabilities](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html), [Docker configuration reload](https://docs.docker.com/reference/cli/dockerd/#configuration-reload-behavior).
+
+Set these values in `.env`, replacing `NVIDIA_GPU_ID` with one GPU index or full GPU UUID from `nvidia-smi -L`:
+
+```dotenv
+GPU_BACKEND=nvidia
+NVIDIA_GPU_ID=0
+GPU_DEVICE=
+GPU_GID=
+```
+
+The launcher requests exactly that NVIDIA GPU for each new session and uses the `nvidia` runtime explicitly. DRI settings are ignored in NVIDIA mode, so a hybrid laptop's AMD integrated GPU will not be passed through accidentally. The API checks runtime registration before admitting sessions. Multiple sessions can share the selected GPU; the existing CPU/RAM reservations and maximum-session limit still control admission. VRAM is not reserved or measured.
+
+Rebuild the worker after pulling these changes, then test Vulkan access as the same unprivileged user used by sessions:
+
+```sh
+docker build -t wiiuu-cloud-worker:local -f worker/Dockerfile worker
+docker run --rm --runtime=nvidia --gpus device=0 \
+  --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges:true \
+  --read-only --tmpfs /tmp:rw,size=64m,uid=1000,gid=1000,mode=0700 \
+  -e XDG_RUNTIME_DIR=/tmp \
+  -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,display \
+  -e __NV_PRIME_RENDER_OFFLOAD=1 -e __VK_LAYER_NV_optimus=NVIDIA_only \
+  --entrypoint vulkaninfo wiiuu-cloud-worker:local --summary
+```
+
+Replace `device=0` when selecting a different GPU. The Vulkan device list must include your physical NVIDIA GPU; a software `llvmpipe` device alone is not sufficient. Headless `vulkaninfo` may also report that display/surface checks are unavailable. This check enumerates graphics support; it does not prove that a particular game runs correctly.
+
+Save and exit active WiiUU sessions, then rebuild/recreate the API to load the new code and `.env`:
+
+```sh
+docker compose up -d --build api
+```
+
+Select **Vulkan** in the admin execution profile and launch a new game. These changes accelerate game rendering; the stream encoder remains software x264. NVIDIA GPU execution still needs verification on the deployment hardware, as ordinary CI has no GPU.
 
 ## Cloudflare Tunnel
 

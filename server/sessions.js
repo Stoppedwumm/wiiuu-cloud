@@ -48,6 +48,7 @@ export class Sessions {
       await this.stop(s.id).catch((e) =>
         console.error("Recovery retained locked save", s.id, e.message),
       );
+    await this.runtime.validate?.();
     await this.sample();
     await new Promise((r) => setTimeout(r, 1000));
     await this.sample();
