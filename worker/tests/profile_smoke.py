@@ -37,8 +37,30 @@ with tempfile.TemporaryDirectory(prefix='profile-smoke-') as temporary:
         profiles_path = data / 'system' / 'Profiles.json'
 
         def initialize_accounts():
-            subprocess.run([EMULATOR, '--root-data-dir', str(data), '--list-inputs-ids', '--disable-file-logging', str(root / 'unused.nsp')], env=env, check=True, timeout=30)
-            return json.loads(profiles_path.read_text())
+            # This fork leaves service threads alive after --list-inputs-ids.
+            # That message is emitted after account initialization completes;
+            # wait for it, inspect the real profile state, then stop the probe.
+            log = root / 'probe.log'
+            with log.open('w') as output:
+                process = subprocess.Popen([EMULATOR, '--root-data-dir', str(data), '--list-inputs-ids', '--disable-file-logging', str(root / 'unused.nsp')], env=env, stdout=output, stderr=subprocess.STDOUT)
+                try:
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline:
+                        if 'Input Ids:' in log.read_text(errors='replace'):
+                            return json.loads(profiles_path.read_text())
+                        if process.poll() is not None:
+                            raise RuntimeError(f'Emulator probe exited before account initialization: {process.returncode}')
+                        time.sleep(0.1)
+                    raise RuntimeError('Emulator did not complete account initialization')
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                    print(log.read_text(errors='replace'))
 
         fresh = initialize_accounts()
         assert len(fresh['profiles']) == 1, fresh
