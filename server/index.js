@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import helmet from "helmet";
+import { securityOptions } from "./security.js";
 import { rateLimit } from "express-rate-limit";
 import { WebSocketServer, WebSocket } from "ws";
 import { createServer } from "node:http";
@@ -24,27 +25,7 @@ const app = express(),
   server = createServer(app),
   sessions = new Sessions(db);
 app.disable("x-powered-by");
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        connectSrc: [
-          "'self'",
-          "https://*.googleapis.com",
-          "https://*.firebaseapp.com",
-          "https://securetoken.googleapis.com",
-          "wss:",
-        ],
-        frameSrc: ["https://*.firebaseapp.com"],
-        imgSrc: ["'self'", "data:"],
-        mediaSrc: ["'self'", "blob:"],
-      },
-    },
-  }),
-);
+app.use(helmet(securityOptions));
 app.use(express.json({ limit: "64kb" }));
 app.use("/api", (_req, res, next) => {
   res.set("Cache-Control", "no-store");

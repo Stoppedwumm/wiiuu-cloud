@@ -4,7 +4,7 @@ A self-hosted Switch game streaming platform with Firebase accounts, one active 
 
 ## What is implemented
 
-- Firebase email/password signup, email verification, password reset, server-side ID token validation and revocation checks, and administrator custom claims.
+- Firebase Google sign-in, email/password signup, email verification, password reset, server-side ID token validation and revocation checks, and administrator custom claims. Existing users can link Google in Settings while retaining the same Firebase UID and saves.
 - Browser library, persistent player preferences, keyboard, standard browser gamepads, touch buttons, audio volume/mute, fullscreen, and session reconnect.
 - A dedicated Docker container for each game session with CPU/RAM limits, an unprivileged user, read-only root filesystem, dropped capabilities, and only the selected game mounted.
 - Ryujinx's **headless SDL2 frontend** launches the selected game directly. There is no library window, emulator menu, desktop shell, arbitrary keyboard injection, or user-supplied launch arguments.
@@ -34,7 +34,7 @@ The player receives H.264 baseline video and AAC audio in fragmented MP4 over We
 
 Use an x86-64 Linux host with Docker Engine and Compose v2. A Vulkan-capable GPU and adequate CPU for software H.264 encoding are recommended. The headless emulator still renders to an X11 display; “headless” means no emulator management UI. This is not a GPU-free emulator.
 
-Create a Firebase project with Email/Password authentication. Firebase handles authentication only. Provide a service account able to use Firebase Authentication. PostgreSQL runs in the included Compose stack on your server with a persistent Docker volume. Do not put its JSON key in the repository. Browser Firebase configuration is public; the service account is private.
+Create a Firebase project with Email/Password and Google authentication. Firebase handles authentication only. Provide a service account able to use Firebase Authentication. PostgreSQL runs in the included Compose stack on your server with a persistent Docker volume. Do not put its JSON key in the repository. Browser Firebase configuration is public; the service account is private.
 
 Games, firmware and console keys are supplied by the operator. They are never downloaded or included in this repository. Only add content you are authorized to host and provide to your users.
 
@@ -156,9 +156,19 @@ For an existing **host-installed** cloudflared connector, use `http://127.0.0.1:
 
 If you use Cloudflare Access in front of this hostname, users must first complete Access authentication and then sign in to Firebase. Firebase remains the authority for game ownership of a session and admin privileges.
 
+## Google sign-in
+
+Enable **Google** in Firebase Console → Authentication → Sign-in method (or Sign-in providers), choose the project's support email if requested, and save. Under Authentication → Settings → Authorized domains, add the hostname of `PUBLIC_ORIGIN`, for example `play.stoppedwumm.net`. Keep `FIREBASE_AUTH_DOMAIN` set to the Firebase-provided `<project>.firebaseapp.com` domain unless you have explicitly set up a custom Firebase authentication handler.
+
+The login and registration screens both show **Continue with Google**. The app uses Firebase's popup flow, so the existing Firebase handler works when the site is served through Cloudflare Tunnel; no OAuth reverse proxy or new environment variables are needed. Allow popups for the site if the browser blocks the account chooser. A verified Google account enters the same library as a verified email/password account, using the same backend Firebase ID-token checks.
+
+Existing email/password users can sign in normally, open **Settings → Sign-in methods**, and choose **Link Google account**. Firebase links the provider to the current UID, so that UID's PostgreSQL saves, preferences, session limit and admin claims remain associated with the account. The app does not merge separate UIDs or transfer saves automatically. If Google is already attached to another account, the UI explains the conflict.
+
+Google provider enablement is a Firebase project setting; deploying this repository does not enable it in your Firebase Console. No Google OAuth client secret belongs in `.env` or browser code. References: [Firebase Google sign-in](https://firebase.google.com/docs/auth/web/google-signin), [Firebase account linking](https://firebase.google.com/docs/auth/web/account-linking).
+
 ## First administrator and first game
 
-Create and verify an account through the site. Find its UID in Firebase Authentication. On a machine with Node 22+ and the service account configured:
+Create an account through Google, or create and verify an email/password account through the site. Find its UID in Firebase Authentication. On a machine with Node 22+ and the service account configured:
 
 ```sh
 npm ci

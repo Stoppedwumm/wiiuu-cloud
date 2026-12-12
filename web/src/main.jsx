@@ -10,6 +10,8 @@ import {
   sendPasswordResetEmail,
   signOut,
 } from "firebase/auth";
+import { GoogleButton } from "./GoogleButton.jsx";
+import { signInGoogle, linkGoogle, authErrorMessage } from "./google-auth.js";
 import "./style.css";
 const config = await (await fetch("/api/config")).json();
 const auth = getAuth(initializeApp(config));
@@ -42,7 +44,7 @@ function App() {
     try {
       await fn();
     } catch (e) {
-      setError(e.message);
+      setError(authErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -86,8 +88,8 @@ function App() {
         <button
           onClick={() =>
             run(async () => {
-              await user.reload();
-              await user.getIdToken(true);
+              await auth.currentUser.reload();
+              await auth.currentUser.getIdToken(true);
               setUser({
                 ...auth.currentUser,
                 emailVerified: auth.currentUser.emailVerified,
@@ -252,6 +254,12 @@ function App() {
       {settings && me && (
         <Settings
           value={me.settings}
+          user={user}
+          linkGoogle={async () => {
+            const result = await linkGoogle(auth);
+            await result.user.getIdToken(true);
+            setUser({ ...result.user });
+          }}
           close={() => setSettings(false)}
           save={(s) =>
             run(async () => {
@@ -306,6 +314,13 @@ function Auth({ error, run, busy }) {
             ? "Create an account to keep your progress in sync."
             : "Sign in and get back to your next adventure."}
         </p>
+        <GoogleButton
+          disabled={busy}
+          onClick={() => run(() => signInGoogle(auth))}
+        />
+        <div className="auth-divider">
+          <span>or use email</span>
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -346,7 +361,11 @@ function Auth({ error, run, busy }) {
             {busy ? "Please wait…" : register ? "Create account" : "Sign in"}
           </button>
         </form>
-        <button className="quiet" onClick={() => setRegister(!register)}>
+        <button
+          className="quiet"
+          disabled={busy}
+          onClick={() => setRegister(!register)}
+        >
           {register
             ? "Already have an account? Sign in"
             : "New here? Create an account"}
@@ -372,8 +391,13 @@ function Auth({ error, run, busy }) {
     </div>
   );
 }
-function Settings({ value, close, save, busy }) {
+function Settings({ value, user, linkGoogle, close, save, busy }) {
   const [s, setS] = useState({ ...value });
+  const [linking, setLinking] = useState(false);
+  const [accountError, setAccountError] = useState("");
+  const googleLinked = user?.providerData?.some(
+    (provider) => provider.providerId === "google.com",
+  );
   const set = (key, v) => setS({ ...s, [key]: v });
   return (
     <div className="modal-backdrop">
@@ -474,9 +498,44 @@ function Settings({ value, close, save, busy }) {
           value={s.showControls}
           change={(v) => set("showControls", v)}
         />
-        <button disabled={busy} onClick={() => save(s)}>
+        <button disabled={busy || linking} onClick={() => save(s)}>
           Save preferences
         </button>
+        <section
+          className="account-settings"
+          aria-label="Account sign-in methods"
+        >
+          <h3>Sign-in methods</h3>
+          <p>
+            Link Google to this account to keep your saves and preferences when
+            signing in with either method.
+          </p>
+          {googleLinked ? (
+            <p role="status">Google account connected</p>
+          ) : (
+            <GoogleButton
+              disabled={busy || linking}
+              onClick={async () => {
+                setAccountError("");
+                setLinking(true);
+                try {
+                  await linkGoogle();
+                } catch (error) {
+                  setAccountError(authErrorMessage(error));
+                } finally {
+                  setLinking(false);
+                }
+              }}
+            >
+              {linking ? "Connecting…" : "Link Google account"}
+            </GoogleButton>
+          )}
+          {accountError && (
+            <p className="error" role="alert">
+              {accountError}
+            </p>
+          )}
+        </section>
       </section>
     </div>
   );
